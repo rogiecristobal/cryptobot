@@ -79,75 +79,6 @@ What's different on Bybit:
   coins aren't counted.
 - Trailing stop and TP checkpoints are bot-side, exactly as on Bitunix.
 
-## Sweep & Engulf strategy worker (`se/`)
-
-An automatic 4h strategy that runs **inside this bot** (same `python3 main.py`,
-same Telegram bot) and trades BTCUSDT, ETHUSDT and SOLUSDT on Bitunix from its
-own budget (`SE_BUDGET_USDT`, default $100). Every message starts with `[S&E]`.
-It has its own settings (`SE_*` in `.env`), state (`data/se_state.db`) and log
-(`logs/se.log`, rotated at 5 MB, 3 kept).
-
-**Rules** (from the backtest; see `se/strategy.py`): on a closed 4h candle,
-low < previous low (sweep), close > previous high (engulf), previous candle
-green (`SE_PREV_CANDLE_MODE`), close > EMA200. Long only. SL = close − 3 × ATR14
-(or the candle low), TP = close + 3R. Market entry within a minute of the
-close; skipped if more than 15 min late. Exits only at the TP or SL. Size =
-3% of strategy equity at risk, capped by free cash like a spot account (on a
-$100 budget the cap usually applies: "sized down"). After 2 losing trades in
-a row, no new trades until the next UTC day.
-
-**Turn it on / off**
-- On by default in paper mode: add the `SE_*` lines from `.env.example` to
-  `.env` (all optional) and restart. Turn it off with `SE_ENABLED=false`.
-- `/se_pause` stops new entries, `/se_resume` allows them again. A file named
-  `STOP` in the bot folder (`touch STOP`, `rm STOP`) also stops new entries.
-  Open trades keep their SL/TP either way.
-
-**Paper → live**
-1. Run in paper for a while and check `/se_status`, `/se_trades`.
-2. In `.env`: `SE_LIVE_CONFIRM=I_ACCEPT_THE_RISK`, then restart the bot.
-3. In Telegram: `/se_mode live` and tap the confirm button.
-   `/se_mode paper` switches back. Paper and live keep separate P&L.
-
-**Live trading details**
-- Margin mode and leverage are set exactly like `/place` (`DEFAULT_MARGIN_MODE`,
-  `LEVERAGE_TIERS`); leverage only changes the margin locked, not the size.
-- The SL and TP are attached to the entry order (like `/place`), checked on
-  Bitunix within 10 s, re-placed if missing, and the position is closed at
-  market (with an alert) if they can't be placed.
-- Bitunix merges trades on one symbol into one position, so the worker owns
-  BTC/ETH/SOL: it skips a signal (and tells you) if any position or order it
-  didn't create is on that coin. `/place` on those coins is refused while S&E
-  holds them, and the existing bot never adopts S&E positions at startup.
-- Every order has a client ID `se_<SYMBOL>_<candle time>`, so a restart or a
-  timed-out request can't place a second order for the same signal.
-- Every 5 minutes it reconciles with Bitunix and re-places a missing SL/TP.
-- `/se_close <coin|all>` closes S&E positions at market after a confirm.
-
-**Commands**: `/se_status`, `/se_trades [n]`, `/se_pause`, `/se_resume`,
-`/se_close <coin|all>`, `/se_mode paper|live`, `/se_help`.
-
-**Replay** (no API keys needed):
-```bash
-python3 -m se.replay --symbol BTCUSDT --from 2025-01-01
-python3 -m se.replay --symbol ETHUSDT --from 2025-01-01 --equity 10000 --fee-pct 0
-python3 -m se.replay --symbol SOLUSDT --from 2025-01-01 --atr-mult 2 --rr 4 --direction both
-```
-Settings can be overridden per run: `--direction long|short|both`,
-`--atr-mult`, `--rr`, `--ema-length`, `--atr-length`, `--sl-mode`,
-`--prev-candle-mode`, `--risk-pct`, `--daily-loss-limit`, `--no-ema-filter`.
-Shorts (the mirror-image rules) exist **only in the replay** — the live
-worker never opens a short.
-Bitunix futures prices differ slightly from Binance spot, so expect small
-differences from TradingView.
-
-**Tests**: `python3 -m unittest discover -s tests -v`
-
-**Termux 24/7**: the bot runs `termux-wake-lock` at startup. Also turn off
-battery optimisation for Termux (Android Settings → Apps → Termux → Battery →
-Unrestricted). A Termux:Boot script that runs `python3 main.py` keeps working
-— the worker needs no second process.
-
 ## Updating on Termux
 
 `git pull` updates the code, but **not `.env`**: it is gitignored, so any
@@ -174,15 +105,12 @@ applied automatically on startup — there is nothing to migrate by hand.
 
 ### Update notes (newest first)
 
-- **S&E: SL 3 × ATR, R/R 3, replay options and shorts** (this update).
-  The worker's defaults are now `SE_ATR_MULT=3.0` and `SE_RR=3.0`. If your
-  `.env` has older `SE_ATR_MULT` / `SE_RR` lines, change or delete them.
-  The replay takes setting overrides and `--direction both` (shorts are
-  replay-only; live stays long only).
-- **Sweep & Engulf strategy worker** (`b7ff9b1`). Optional `.env`
-  additions: the `SE_*` block from `.env.example` (all have defaults). It
-  starts in **paper** mode by itself — set `SE_ENABLED=false` if you don't want
-  it. No new packages. See [Sweep & Engulf](#sweep--engulf-strategy-worker-se).
+- **Sweep & Engulf worker removed** (this update). The `se/` strategy
+  worker and its `/se_*` commands are gone; the bot is back to the `/place`
+  signal bot only. Delete any `SE_*` lines from `.env` (they're ignored), and
+  `data/se_state.db` and `logs/se.log*` if you like. The bot still runs
+  `termux-wake-lock` at startup. Before updating, close any open S&E trade:
+  after the update the bot adopts it as an orphan position and keeps its SL.
 - **Reducing a position in the app no longer closes all of it** (`f0f00d4`). No `.env` change. Before, any market reduce made in the
   Bitunix/Bybit app was taken for the SL firing and the bot closed the rest.
   Now the rest stays open with its SL and TP. See "Partial closes" under Known
