@@ -470,15 +470,15 @@ class BitunixClient:
         if take_profit is not None:
             body.update(tpPrice=self._fmt_price(symbol, take_profit), tpStopType=STOP_TYPE, tpOrderType="MARKET")
 
-    def _place_order_once(self, body: dict, max_attempts: int = 3) -> str:
+    def _place_order_once(self, body: dict, max_attempts: int = 3, client_id: str | None = None) -> str:
         """
         Place an order with a client-side clientId so a retry can never
         create a second order: if a timed-out request actually reached
         Bitunix, the retry is rejected as a duplicate (or found by lookup) and
         the original order id is returned instead of placing another one.
-        Returns the Bitunix orderId.
+        client_id None uses a random one. Returns the Bitunix orderId.
         """
-        client_id = uuid.uuid4().hex
+        client_id = client_id or uuid.uuid4().hex
         body["clientId"] = client_id
         symbol = body["symbol"]
         for attempt in range(max_attempts):
@@ -504,13 +504,15 @@ class BitunixClient:
 
     def place_market_order(self, symbol: str, side: str, qty: float,
                            stop_loss: float | None = None,
-                           take_profit: float | None = None) -> str:
-        """Opening market order. side is BUY or SELL. Returns the order id."""
+                           take_profit: float | None = None,
+                           client_id: str | None = None) -> str:
+        """Opening market order. side is BUY or SELL. Returns the order id.
+        client_id: a fixed clientId (the TTR worker passes one per signal), else random."""
         symbol = self._norm(symbol)
         body = dict(symbol=symbol, side=side.upper(), tradeSide="OPEN",
                     orderType="MARKET", qty=self._fmt_qty(symbol, qty))
         self._add_tpsl(body, symbol, stop_loss, take_profit)
-        return self._place_order_once(body)
+        return self._place_order_once(body, client_id=client_id)
 
     def place_limit_order(self, symbol: str, side: str, qty: float, price: float,
                           stop_loss: float | None = None,

@@ -64,7 +64,23 @@ applied automatically on startup — there is nothing to migrate by hand.
 
 ### Update notes (newest first)
 
-- **Bitunix only; Sweep & Engulf and Bybit removed** (this update).
+- **Trend Target Ribbon (TTR) strategy worker** (this update). Off until you
+  turn it on. It places **real orders** — read "TTR strategy worker" below first.
+  - To turn it on, add the `TTR_*` block from `.env.example` to `.env` and set
+    `TTR_ENABLED=true`. Without it nothing changes.
+  - New Telegram commands: `/ttr_status`, `/ttr_trades`, `/ttr_pause`,
+    `/ttr_resume`, `/ttr_close`, `/ttr_help`. Its log is `logs/ttr.log`.
+  - Telegram's **Menu** button (left of the message box) now lists the bot's
+    commands, in your chat only. The `/ttr_*` ones show only while TTR runs.
+    Tap one to fill it in. If the menu looks stale after a restart, close and
+    reopen the chat.
+  - **Buttons** replace the phone keyboard: 📊 Status, ❌ Close all (still asks
+    to confirm), ❓ Help, and while TTR runs 📈 TTR status, 🧾 TTR trades,
+    ⏸️ Pause TTR, ▶️ Resume TTR. They come with a silent "Bot online" message
+    at each start, or send `/menu`. Tap the keyboard icon in the message box
+    to switch between the buttons and typing. Commands that need a symbol
+    (`/sl`, `/tp`, `/place` ...) are still typed.
+- **Bitunix only; Sweep & Engulf and Bybit removed** (`961d520`).
   - **Before updating**, close any open S&E trade (`/se_close all`) and any
     Bybit trade. After the update the bot only knows Bitunix: Bybit trades
     are no longer watched at all, and an S&E position is adopted as an
@@ -227,6 +243,51 @@ applied automatically on startup — there is nothing to migrate by hand.
   the SL where it is. It only trails while the bot is running; if the
   bot goes offline, the last SL it set stays on Bitunix.
 
+## TTR strategy worker
+
+A port of the "TTR Portfolio Backtest" Pine script (Trend Target Ribbon) with
+its default settings, running in the background inside this bot. With
+`TTR_ENABLED=true` it trades **live** on Bitunix, with no confirm button.
+
+- **Coins**: `TTR_SYMBOLS` (default EVAA, ZEC, PIEVERSE, 1000PEPE), each on
+  UTC 4H candles from Bitunix.
+- **Trend**: ALMA(34, 0.85, 6), stdev(34) × 0.65, ALMA slope over 3 candles
+  in ATR(14) units > 0.08. A close above ALMA + band with a rising slope flips
+  the trend to Bull; below ALMA − band with a falling slope flips it to Bear.
+- **Entry**: right after the candle that flips the trend closes, a market
+  order in the new direction with the SL attached. The SL sits at the signal
+  close ∓ the distance to the lowest low / highest high of the 12 candles
+  before it, kept between 0.75 and 3 × ATR.
+- **Exit**: the opposite trend flip (market close, then the new entry), or the
+  SL. The SL never moves. After a stop-out the coin stays flat until its next
+  flip.
+- **Size**: a stop-out loses `TTR_RISK_PCT` (3%) of the **whole account's
+  equity**, open P&L included, fees and slippage counted in. With all 4 coins
+  in trades that is up to 12% at risk at once. Leverage and margin mode are
+  picked like `/place` does (`LEVERAGE_TIERS`, `DEFAULT_MARGIN_MODE`). A trade
+  is skipped (with a Telegram message) if Bitunix's minimum order size or a
+  gap from the signal close would put the loss at the stop above
+  `MAX_RISK_PERCENT`, or if there isn't enough free margin.
+- **First start**: each coin only records its current trend and waits for
+  the next flip. It never joins a trend already under way.
+- **Bot offline / phone asleep**: on return, a flip it missed still closes the
+  position, but an entry more than `TTR_LATE_ENTRY_MINUTES` (15) after its
+  candle closed is skipped. The SL stays on Bitunix the whole time.
+- **Your own trades**: TTR never touches positions or orders it didn't open.
+  It skips a coin while something else is open on it, `/place` refuses a coin
+  TTR holds, and startup `reconcile()` leaves TTR positions alone.
+- **Pause / close**: `/ttr_pause` stops new entries (flips still close open
+  trades). `/ttr_close ZEC` or `/ttr_close all` closes at market after a
+  confirm. Don't close or change TTR positions in the Bitunix app: the worker
+  puts its SL back.
+- **Compare with TradingView**: `python3 -m ttr.replay --from 2026-11-01`
+  (`--trades` lists every trade) runs the Pine backtest on Bitunix candles and
+  prints the same table. Expect small differences: the Pine defaults use the
+  BYBIT feed, and live fills differ from the backtest's.
+- **Differences from the Pine script**: the SL is a real Bitunix SL triggered
+  by mark price (the backtest uses last price); an entry is skipped if price
+  is already past the stop; late entries are skipped (see above).
+
 ## Known simplifications (read before relying on this)
 
 - **Race conditions**: if entry and DCA fill in the same instant, or a TP
@@ -265,3 +326,5 @@ applied automatically on startup — there is nothing to migrate by hand.
 | `trade_manager.py` | core lifecycle: stage → confirm → sync protective orders → breakeven → SL-cascade |
 | `telegram_bot.py` | Telegram handlers, chat-ID authorization |
 | `main.py` | wires everything together and runs |
+| `ttr/` | Trend Target Ribbon strategy worker (see its `__init__.py`); state in `data/ttr_state.db` |
+| `tests/` | `python3 -m unittest discover -s tests -v` (no network, no keys) |

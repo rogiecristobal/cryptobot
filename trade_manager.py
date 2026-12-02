@@ -129,8 +129,13 @@ class TradeManager:
             norm = s.replace("/", "").replace(" ", "")
             db_by_norm[norm] = s
 
+        ttr_owned = self._ttr_owned_symbols()
         for pos in exchange_positions:
             b_sym = pos["symbol"]
+            if b_sym in ttr_owned and b_sym not in db_by_norm:
+                # The TTR strategy worker opened it and keeps its SL itself — not an orphan.
+                log.info("Reconcile: %s position belongs to the TTR worker — left to it", b_sym)
+                continue
             if b_sym not in db_by_norm:
                 side = pos["side"]
                 size = pos["size"]
@@ -160,6 +165,27 @@ class TradeManager:
                                     f"It has NO stop loss — set one with /sl {b_sym} <price>")
 
         return messages
+
+    @staticmethod
+    def _ttr_owned_symbols() -> set:
+        """
+        Symbols whose Bitunix position belongs to the TTR worker (ttr/). If its
+        state can't be read, every TTR coin counts as owned while TTR is
+        enabled: adopting a TTR position here would put two managers on it.
+        """
+        try:
+            from ttr.config import STATE_DB_PATH
+            from ttr.store import live_owned_symbols
+            return set(live_owned_symbols(STATE_DB_PATH))
+        except Exception as e:
+            log.error("Could not read the TTR worker's state (%s) — not adopting positions on TTR coins", e)
+            try:
+                from ttr import config as ttr_config
+                cfg = ttr_config.load()
+                return set(cfg.symbols) if cfg.enabled else set()
+            except Exception as e2:
+                log.error("Could not read the TTR settings either: %s", e2)
+                return set()
 
     # ---------- stage 1: validate + queue for confirmation ----------
 

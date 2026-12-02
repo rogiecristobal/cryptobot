@@ -8,9 +8,11 @@ import math
 import platform
 import time
 from typing import Optional, List
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import (Update, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand,
+                      BotCommandScopeChat, MenuButtonCommands, ReplyKeyboardMarkup)
 from telegram.error import Conflict
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
+from telegram.ext import (Application, CommandHandler, CallbackQueryHandler, ContextTypes,
+                          MessageHandler, filters)
 from signal_parser import ParsedSignal
 import config
 
@@ -119,6 +121,57 @@ def _parse_leverage(token: str) -> Optional[int]:
     return None
 
 
+# Shown by Telegram's "Menu" button next to the message box, in the owner's chat only.
+# Workers that register their own commands (ttr/) add theirs to app.bot_data[MENU_EXTRA_KEY].
+MENU_COMMANDS = [
+    ("place", "New trade: <ASSET> LONG|SHORT <ENTRY|market> SL <SL> [TP ...]"),
+    ("status", "Positions & P&L [SYMBOL]"),
+    ("close", "Close position: <SYMBOL|all>"),
+    ("sl", "Change SL: <SYMBOL> <price|none>"),
+    ("tp", "Change TPs: <SYMBOL> <p1|1R> [p2 ...]"),
+    ("dca", "Add/remove DCA: <SYMBOL> [price]"),
+    ("entry", "Change entry (before confirm): <SYMBOL> <price>"),
+    ("trail", "Trailing stop: <SYMBOL> [mult|off]"),
+    ("help", "All commands"),
+    ("menu", "Show the buttons"),
+]
+MENU_EXTRA_KEY = "menu_commands_extra"
+
+# Buttons that replace the phone keyboard. Each sends its label as a message,
+# routed to the matching command below. Only commands without arguments fit.
+BTN_STATUS = "📊 Status"
+BTN_CLOSE_ALL = "❌ Close all"
+BTN_HELP = "❓ Help"
+KEYBOARD_ROWS = [[BTN_STATUS, BTN_CLOSE_ALL], [BTN_HELP]]
+# Workers add their own rows (above the bot's Help row) to app.bot_data[KEYBOARD_EXTRA_KEY].
+KEYBOARD_EXTRA_KEY = "keyboard_extra_rows"
+
+
+def main_keyboard(app: Application) -> ReplyKeyboardMarkup:
+    rows = [KEYBOARD_ROWS[0]] + list(app.bot_data.get(KEYBOARD_EXTRA_KEY, [])) + KEYBOARD_ROWS[1:]
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True, is_persistent=True,
+                               input_field_placeholder="Tap a button or type a command")
+
+
+async def setup_menu(app: Application):
+    """Fill the Menu button with the bot's commands and show the button keyboard.
+    A failure is logged and never stops the bot."""
+    commands = [BotCommand(name, desc[:256]) for name, desc in
+                MENU_COMMANDS + list(app.bot_data.get(MENU_EXTRA_KEY, []))]
+    try:
+        await app.bot.set_my_commands(commands, scope=BotCommandScopeChat(config.TELEGRAM_CHAT_ID))
+        await app.bot.set_chat_menu_button(chat_id=config.TELEGRAM_CHAT_ID, menu_button=MenuButtonCommands())
+        log.info("Telegram menu set with %d commands", len(commands))
+    except Exception as e:
+        log.warning("Could not set the Telegram command menu: %s", e)
+    try:
+        # The keyboard only appears with a message; silent, once per start.
+        await app.bot.send_message(chat_id=config.TELEGRAM_CHAT_ID, text="⌨️ Bot online — buttons below.",
+                                   reply_markup=main_keyboard(app), disable_notification=True)
+    except Exception as e:
+        log.warning("Could not send the button keyboard: %s", e)
+
+
 def build_app(manager_ref):
     app = (
         Application.builder()
@@ -127,6 +180,7 @@ def build_app(manager_ref):
         .read_timeout(30)
         .get_updates_connect_timeout(30)
         .get_updates_read_timeout(30)
+        .post_init(setup_menu)
         .build()
     )
 
@@ -426,8 +480,32 @@ def build_app(manager_ref):
             "/trail <SYMBOL> off      \u2014 Cancel trailing (SL stays put)\n\n"
             "/status [SYMBOL]         \u2014 Show positions & P&L\n"
             "/close <SYMBOL|all>      \u2014 Close position(s)\n"
-            "/help                    \u2014 This message"
+            "/help                    \u2014 This message\n"
+            "/menu                    \u2014 Show the buttons",
+            reply_markup=main_keyboard(context.application),
         )
+
+    # ---------- /start, /menu and the keyboard buttons ----------
+
+    async def menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not _authorized(update):
+            return
+        await update.message.reply_text("\u2328\ufe0f Buttons below. The Menu button lists every command.",
+                                        reply_markup=main_keyboard(context.application))
+
+    async def keyboard_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """A tap on a keyboard button arrives as its label: run the matching command."""
+        if not _authorized(update):
+            return
+        text = update.message.text
+        if text == BTN_STATUS:
+            context.args = []
+            await status_command(update, context)
+        elif text == BTN_CLOSE_ALL:
+            context.args = ["all"]          # still asks for a confirm tap
+            await close_command(update, context)
+        elif text == BTN_HELP:
+            await help_command(update, context)
 
     # ---------- /status ----------
 
@@ -611,6 +689,8 @@ def build_app(manager_ref):
     app.add_handler(CommandHandler("entry", entry_command))
     app.add_handler(CommandHandler("trail", trail_command))
     app.add_handler(CommandHandler("help", help_command))
+    app.add_handler(CommandHandler(["start", "menu"], menu_command))
+    app.add_handler(MessageHandler(filters.Text([BTN_STATUS, BTN_CLOSE_ALL, BTN_HELP]), keyboard_button))
     app.add_handler(CommandHandler("status", status_command))
     app.add_handler(CommandHandler("close", close_command))
     app.add_handler(CallbackQueryHandler(button_callback))

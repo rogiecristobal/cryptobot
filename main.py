@@ -269,6 +269,12 @@ def _log_startup_diagnostics():
              config.BREAKEVEN_OFFSET_PERCENT,
              config.WATCHDOG_INTERVAL_SECONDS, config.TRAILING_INTERVAL_SECONDS)
     log.info(f"System clock: %s (epoch %.0f) — {EX} rejects requests if this drifts", time.strftime("%Y-%m-%d %H:%M:%S %z"), time.time())
+    try:
+        from ttr import config as ttr_config
+        ttr_cfg = ttr_config.load()
+        log.info("TTR worker: %s", ("ENABLED (live) — " + ttr_cfg.summary()) if ttr_cfg.enabled else "disabled")
+    except Exception as e:
+        log.error("TTR settings invalid: %s", e)
 
 
 def _log_exchange_diagnostics(exchange, notify):
@@ -375,6 +381,24 @@ def _termux_wake_lock():
         log.warning("termux-wake-lock failed: %s", e)
 
 
+def _start_ttr_worker(tg_app, notify):
+    """
+    Trend Target Ribbon strategy worker (ttr/): its own thread, state, log and
+    restart loop. Any failure here is logged and never stops this bot.
+    """
+    try:
+        from ttr import worker as ttr_worker, telegram_cmds as ttr_telegram
+        worker = ttr_worker.start(notify)
+        if worker:
+            ttr_telegram.register(tg_app, worker)
+            log.info("TTR worker started LIVE (see logs/ttr.log)")
+        else:
+            log.info("TTR worker not running (TTR_ENABLED is not true, or its settings are invalid — see logs/ttr.log)")
+    except Exception as e:
+        log.exception("TTR worker failed to start")
+        notify(f"[TTR] ⚠️ Worker failed to start: {e}. The rest of the bot is unaffected.")
+
+
 def main():
     if not _acquire_instance_lock():
         sys.exit(1)
@@ -479,6 +503,7 @@ def main():
     exchange.start_private_ws(on_order=on_order_update, on_position=on_position_update)
     _start_watchdog(exchange, trade_manager, notify)
     _start_trailing_loop(trade_manager)
+    _start_ttr_worker(tg_app, notify)
     log.info(f"{EX} private WebSocket connected. Starting Telegram polling...")
     try:
         tg_app.run_polling(bootstrap_retries=-1)
