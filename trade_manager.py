@@ -28,7 +28,7 @@ SL_REMOVED_REMINDER_SECONDS = 1800
 
 class TradeManager:
     def __init__(self, exchange, db: StateDB, notify):
-        # exchange: BitunixClient or BybitClient (same interface, see bitunix_client.py)
+        # exchange: BitunixClient (see bitunix_client.py)
         self.exchange = exchange
         self.db = db
         self.notify = notify
@@ -261,10 +261,6 @@ class TradeManager:
         return "\n".join(lines), token
 
     def _margin_mode(self, signal: ParsedSignal) -> str:
-        # A Bybit unified account has one margin mode for everything: use it.
-        account_mode = self.exchange.account_margin_mode()
-        if account_mode:
-            return account_mode
         mode = (signal.leverage_mode or config.DEFAULT_MARGIN_MODE).upper()
         return "ISOLATED" if mode.startswith("ISOLAT") else "CROSS"
 

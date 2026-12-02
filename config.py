@@ -13,20 +13,11 @@ def _required(name: str) -> str:
         raise RuntimeError(f"Missing required env var: {name}. Check your .env file.")
     return val
 
-# Which exchange the bot trades on. One at a time: switching means a restart.
-EXCHANGE = os.getenv("EXCHANGE", "bitunix").strip().lower()
-EXCHANGE_NAMES = {"bitunix": "Bitunix", "bybit": "Bybit"}
-if EXCHANGE not in EXCHANGE_NAMES:
-    raise RuntimeError(f"EXCHANGE must be bitunix or bybit, got {EXCHANGE}")
-EXCHANGE_NAME = EXCHANGE_NAMES[EXCHANGE]
+# The bot trades on Bitunix USDT-M futures. EXCHANGE_NAME is used in messages.
+EXCHANGE_NAME = "Bitunix"
 
-# Only the selected exchange's keys are required.
-if EXCHANGE == "bitunix":
-    BITUNIX_API_KEY = _required("BITUNIX_API_KEY")
-    BITUNIX_API_SECRET = _required("BITUNIX_API_SECRET")
-else:
-    BYBIT_API_KEY = _required("BYBIT_API_KEY")
-    BYBIT_API_SECRET = _required("BYBIT_API_SECRET")
+BITUNIX_API_KEY = _required("BITUNIX_API_KEY")
+BITUNIX_API_SECRET = _required("BITUNIX_API_SECRET")
 
 TELEGRAM_BOT_TOKEN = _required("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = int(_required("TELEGRAM_CHAT_ID"))
@@ -106,10 +97,7 @@ TRAILING_INTERVAL_SECONDS = int(os.getenv("TRAILING_INTERVAL_SECONDS", "5"))
 if TRAILING_INTERVAL_SECONDS < 1:
     raise RuntimeError(f"TRAILING_INTERVAL_SECONDS must be >= 1, got {TRAILING_INTERVAL_SECONDS}")
 
-# One trade database per exchange, so trades still open on the other one are
-# picked up again when you switch back. Bitunix keeps the original file name.
-DB_FILES = {"bitunix": "trades.db", "bybit": "trades_bybit.db"}
-DB_PATH = os.path.join(os.path.dirname(__file__), "data", DB_FILES[EXCHANGE])
+DB_PATH = os.path.join(os.path.dirname(__file__), "data", "trades.db")
 
 # SSL: ensure Python's SSL context can find CA certificates.
 # Termux restarts can reset SSL_CERT_FILE, causing HTTPS failures.

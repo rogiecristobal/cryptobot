@@ -1,22 +1,14 @@
-# Bitunix / Bybit Signal Trading Bot
+# Bitunix Signal Trading Bot
 
-Pastes a signal into Telegram → you reply ✅ → bot places entry/DCA on Bitunix or Bybit
+Pastes a signal into Telegram → you reply ✅ → bot places entry/DCA on Bitunix
 (USDT perpetual futures) → auto-manages SL/TP, steps the SL up as price reaches each TP,
 and cancels everything for that asset if SL hits.
-
-It trades on one exchange at a time, picked with `EXCHANGE` in `.env` (default
-`bitunix`). This README says "Bitunix" in many places; unless a section says
-otherwise, it works the same on Bybit — see [Using Bybit](#using-bybit) for the
-differences.
 
 ## ⚠️ Before you touch mainnet keys
 
 - The Bitunix client was live-tested with tiny XRP orders (limit + SL, SL
   amend, cancel, market entry with SL/TP, SL move, flash close, WebSocket
   events). Bitunix has **no testnet**, so still start with small sizes.
-- The Bybit client has **not been live-tested yet** — only against a
-  simulation of Bybit's API. Start with the smallest sizes Bybit allows and
-  watch the first trades in the Bybit app.
 - Give the Bitunix API key **futures trade permission only** — never
   withdrawal. If you set an IP whitelist, add the bot's IP.
 - One-way position mode is recommended. Hedge mode also works (verified
@@ -36,7 +28,6 @@ pip install -r requirements.txt --break-system-packages   # Termux
 
 cp .env.example .env
 # fill in BITUNIX_API_KEY, BITUNIX_API_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-# (for Bybit: EXCHANGE=bybit, BYBIT_API_KEY, BYBIT_API_SECRET — see "Using Bybit")
 ```
 
 Get `TELEGRAM_CHAT_ID` by messaging your bot once, then hitting
@@ -46,38 +37,6 @@ Run:
 ```bash
 python3 main.py
 ```
-
-## Using Bybit
-
-1. Bybit needs a **Unified Trading Account** (the default for new accounts; a
-   classic account gets a warning at startup). Create an API key with
-   **Contract — Orders and Positions** (read-write). Never withdrawal.
-2. In `.env`:
-   ```bash
-   EXCHANGE=bybit
-   BYBIT_API_KEY=...
-   BYBIT_API_SECRET=...
-   ```
-3. Restart the bot. The startup messages say which exchange it runs on.
-
-Switching between exchanges:
-- Each exchange has its own trade database (`data/trades.db` for Bitunix,
-  `data/trades_bybit.db` for Bybit). Trades still open on the other exchange
-  keep their SL/TP there, but nothing trails them, steps their SL up or cleans
-  up after them until you switch back. The bot tells you at startup if any are left.
-
-What's different on Bybit:
-- **Margin mode is for the whole account** on Bybit, so the bot uses whatever
-  the account is set to (the card shows it) and never changes it.
-  `DEFAULT_MARGIN_MODE` only applies to Bitunix.
-- **The SL and TP sit on the position itself**: one SL and one TP per
-  position, which Bybit keeps even if the bot is offline. A partial TP/SL you
-  add in the Bybit app is left alone by the bot.
-- **Some coins trade in lots of 1000**: PEPE is `1000PEPEUSDT`, so use
-  `/place 1000PEPE ...`. The bot suggests this when a coin isn't found.
-- Risk is sized on the account's **USDT** wallet balance; other collateral
-  coins aren't counted.
-- Trailing stop and TP checkpoints are bot-side, exactly as on Bitunix.
 
 ## Updating on Termux
 
@@ -105,21 +64,24 @@ applied automatically on startup — there is nothing to migrate by hand.
 
 ### Update notes (newest first)
 
-- **Sweep & Engulf worker removed** (this update). The `se/` strategy
-  worker and its `/se_*` commands are gone; the bot is back to the `/place`
-  signal bot only. Delete any `SE_*` lines from `.env` (they're ignored), and
-  `data/se_state.db` and `logs/se.log*` if you like. The bot still runs
-  `termux-wake-lock` at startup. Before updating, close any open S&E trade:
-  after the update the bot adopts it as an orphan position and keeps its SL.
+- **Bitunix only; Sweep & Engulf and Bybit removed** (this update).
+  - **Before updating**, close any open S&E trade (`/se_close all`) and any
+    Bybit trade. After the update the bot only knows Bitunix: Bybit trades
+    are no longer watched at all, and an S&E position is adopted as an
+    orphan that keeps its SL.
+  - The S&E strategy worker and its `/se_*` commands are gone.
+  - Bybit support is gone: the bot always trades on Bitunix. In `.env`,
+    delete `EXCHANGE`, `BYBIT_API_KEY`, `BYBIT_API_SECRET` and any `SE_*`
+    lines (all ignored now). Optional clean-up:
+    `rm -f data/trades_bybit.db* data/se_state.db* logs/se.log*`
+  - The bot runs `termux-wake-lock` at startup.
 - **Reducing a position in the app no longer closes all of it** (`f0f00d4`). No `.env` change. Before, any market reduce made in the
-  Bitunix/Bybit app was taken for the SL firing and the bot closed the rest.
+  Bitunix app was taken for the SL firing and the bot closed the rest.
   Now the rest stays open with its SL and TP. See "Partial closes" under Known
   simplifications.
 - **`/sl <SYMBOL> none` removes the SL** (`41d3f83`). No `.env` change.
   See "Removing the SL" under How it behaves before using it.
-- **Bybit support** (`539eb5a`). Nothing to do to stay on Bitunix: with no
-  `EXCHANGE` in `.env` the bot runs on Bitunix as before. To trade on Bybit,
-  see [Using Bybit](#using-bybit).
+- **Bybit support** (`539eb5a`). Removed again in a later update.
   - Fix: `/tp` on a trade with a DCA still waiting to fill now updates the
     DCA order's TP too. Before, a DCA filling later brought the old TP back.
 - **TPs in R, breakeven covers fees** (`724921b`). Optional `.env` addition:
@@ -299,7 +261,6 @@ applied automatically on startup — there is nothing to migrate by hand.
 | `config.py` | loads `.env`, all tunables in one place |
 | `signal_parser.py` | text → structured signal (same logic as the web formatter) |
 | `bitunix_client.py` | all Bitunix futures REST/WebSocket calls; returns normalized dicts |
-| `bybit_client.py` | the same for Bybit V5 (USDT perpetuals), same interface and dicts |
 | `state_db.py` | SQLite persistence for open trade state |
 | `trade_manager.py` | core lifecycle: stage → confirm → sync protective orders → breakeven → SL-cascade |
 | `telegram_bot.py` | Telegram handlers, chat-ID authorization |

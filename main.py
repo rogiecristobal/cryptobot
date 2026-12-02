@@ -19,6 +19,7 @@ import urllib3.exceptions
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 import config
+from bitunix_client import BitunixClient
 from state_db import StateDB
 from trade_manager import TradeManager
 from telegram_bot import build_app
@@ -254,7 +255,9 @@ def _log_startup_diagnostics():
     log.info("Libraries: python-telegram-bot=%s requests=%s websocket-client=%s certifi=%s",
              ver("python-telegram-bot"), ver("requests"), ver("websocket-client"), ver("certifi"))
     log.info("CWD=%s  DB=%s", os.getcwd(), config.DB_PATH)
-    log.info("Exchange: %s (EXCHANGE=%s in .env)", EX, config.EXCHANGE)
+    if os.getenv("EXCHANGE") and os.getenv("EXCHANGE", "").strip().lower() != "bitunix":
+        log.warning("EXCHANGE=%s in .env is ignored — the bot only trades on Bitunix now. "
+                    "Delete the line to silence this.", os.getenv("EXCHANGE"))
     if os.getenv("DEFAULT_LEVERAGE"):
         log.warning("DEFAULT_LEVERAGE in .env is no longer used — leverage comes from LEVERAGE_TIERS. "
                     "Delete the line to silence this.")
@@ -277,9 +280,6 @@ def _log_exchange_diagnostics(exchange, notify):
             log.warning("Clock drift %.1fs — signed requests may be rejected. Sync the device clock.", drift)
             notify(f"⚠️ Device clock is {drift:+.0f}s off {EX} time — orders may be rejected. Sync the clock.")
     try:
-        for problem in exchange.check_account():
-            log.error("%s", problem)
-            notify(f"⚠️ {problem}")
         mode = exchange.get_position_mode()
         wallet = exchange.get_wallet_info()
         log.info(f"{EX} account: position_mode=%s balance=%.2f available=%.2f upnl=%.2f",
@@ -291,34 +291,6 @@ def _log_exchange_diagnostics(exchange, notify):
     except Exception as e:
         log.error(f"{EX} account check failed: %s", e)
         notify(f"⚠️ Could not read the {EX} account: {e}\nCheck the API key, its permissions and IP whitelist.")
-
-
-def _make_exchange():
-    """The client for EXCHANGE in .env. Both expose the same interface (see bitunix_client.py)."""
-    if config.EXCHANGE == "bybit":
-        from bybit_client import BybitClient
-        return BybitClient()
-    from bitunix_client import BitunixClient
-    return BitunixClient()
-
-
-def _warn_other_exchange_trades(notify):
-    """
-    Trades still open on the exchange the bot is NOT running on keep their
-    SL/TP there, but nothing trails them, steps up their SL or cleans up
-    after them until the bot runs on that exchange again.
-    """
-    for name, filename in config.DB_FILES.items():
-        if name == config.EXCHANGE:
-            continue
-        path = os.path.join(os.path.dirname(config.DB_PATH), filename)
-        symbols = StateDB.active_symbols_in(path)
-        if symbols:
-            other = config.EXCHANGE_NAMES[name]
-            log.warning("%d %s trade(s) still open and NOT managed: %s", len(symbols), other, symbols)
-            notify(f"⚠️ {len(symbols)} {other} trade(s) still tracked ({', '.join(symbols)}) but the bot now runs "
-                   f"on {EX}. Their SL/TP stay on {other}, but no trailing, SL step-ups or cleanup until "
-                   f"you switch back (EXCHANGE={name}).")
 
 
 def _start_watchdog(exchange, trade_manager: TradeManager, notify):
@@ -418,7 +390,7 @@ def main():
                      "Stop that one first.")
         sys.exit(1)
 
-    exchange = _make_exchange()
+    exchange = BitunixClient()
     db = StateDB()
 
     manager_ref = ManagerRef()
@@ -469,7 +441,6 @@ def main():
     trade_manager.stage_signal = _patched_stage
 
     _log_exchange_diagnostics(exchange, notify)
-    _warn_other_exchange_trades(notify)
 
     # These run on the Bitunix WebSocket thread and receive one normalized
     # event each (see bitunix_client.py). They must never raise.
