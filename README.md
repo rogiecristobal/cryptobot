@@ -258,11 +258,12 @@ its default settings, running in the background inside this bot. With
   order in the new direction with the SL attached. The SL sits at the signal
   close ∓ the distance to the lowest low / highest high of the 12 candles
   before it, kept between 0.75 and 3 × ATR.
-- **FLAT = no entry**: if the flip candle's ALMA slope is weak (|slope| below
-  `TTR_FLAT_SLOPE`, default 0.20 ATR), the ribbon counts as FLAT and no trade
-  is opened (you get a "⏭️ Entry skipped — FLAT ribbon" message). The flip
-  still closes any open trade, so the coin then stays flat until its next
-  non-FLAT flip. `TTR_FLAT_SLOPE=0` turns this off.
+- **FLAT filter (optional, off by default)**: with `TTR_FLAT_SLOPE` above 0,
+  a flip whose ALMA slope is weaker than that (in ATR units) counts as FLAT
+  and no trade is opened (you get a "⏭️ Entry skipped — FLAT ribbon"
+  message). The flip still closes any open trade. It is off by default
+  because it lost money in the replay: from 2026-06-01, 0.20 gave −7% vs
+  +382% with it off, and every threshold tried did worse than off.
 - **Exit**: the opposite trend flip (market close, then the new entry), or the
   SL. The SL never moves. After a stop-out the coin stays flat until its next
   flip.
@@ -292,8 +293,8 @@ its default settings, running in the background inside this bot. With
 - **Differences from the Pine script**: the SL is a real Bitunix SL triggered
   by mark price (the backtest uses last price); an entry is skipped if price
   is already past the stop; late entries are skipped (see above); FLAT flips
-  open no trade (see above; the replay applies this filter too, so set
-  `TTR_FLAT_SLOPE=0` to compare with the plain Pine table).
+  open no trade when `TTR_FLAT_SLOPE` is set (see above; the replay applies
+  it too).
 
 ## Known simplifications (read before relying on this)
 

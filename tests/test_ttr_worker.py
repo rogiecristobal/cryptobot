@@ -262,11 +262,13 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.entries(), [])
 
     def test_flat_flip_skips_entry(self):
+        self.worker.cfg.flat_slope = 0.2
         self.new_candle(flip=1, slope=0.15)          # |slope| 0.15 < TTR_FLAT_SLOPE 0.20
         self.assertEqual(self.entries(), [])
         self.assertIn("FLAT ribbon", self.text())
 
     def test_flat_flip_still_closes_open_trade(self):
+        self.worker.cfg.flat_slope = 0.2
         self.new_candle(flip=1)
         self.assertEqual(len(self.entries()), 1)
         self.new_candle(flip=-1, slope=-0.1)
@@ -274,8 +276,8 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(len(self.entries()), 1)    # no short opened
         self.assertIsNone(self.store.active_trade(SYM))
 
-    def test_flat_filter_off(self):
-        self.worker.cfg.flat_slope = 0
+    def test_flat_filter_off_by_default(self):
+        self.assertEqual(self.worker.cfg.flat_slope, 0)
         self.new_candle(flip=1, slope=0.09)
         self.assertEqual(len(self.entries()), 1)
 

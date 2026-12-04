@@ -186,7 +186,7 @@ class BacktestTests(unittest.TestCase):
 
     def test_flat_flip_closes_but_does_not_enter(self):
         rows = [(100, 101, 99, 100), (102, 104, 101, 103), (103, 106, 102, 105), (104, 105, 100, 101)]
-        res = self.run_bt(rows, {0: (1, 5.0), 2: (-1, 4.0, -0.1)})
+        res = self.run_bt(rows, {0: (1, 5.0), 2: (-1, 4.0, -0.1)}, c=no_costs(flat_slope=0.2))
         self.assertEqual(len(res.trades), 1)
         self.assertEqual((res.trades[0].direction, res.trades[0].reason), (1, "Trend flip"))
         self.assertEqual(res.open_trades, [])
@@ -194,14 +194,14 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(len(res.open_trades), 1)
 
     def test_is_flat(self):
-        c = cfg()
+        c = cfg(flat_slope=0.2)
         bar = lambda slope: Bar(t=0, close=1, alma=1, dev=1, atr=1, slope=slope, trend=1, flip=1, risk=1, stop=0)
         self.assertTrue(s.is_flat(bar(0.19), c))
         self.assertTrue(s.is_flat(bar(-0.19), c))
         self.assertTrue(s.is_flat(bar(None), c))
         self.assertFalse(s.is_flat(bar(0.2), c))
         self.assertFalse(s.is_flat(bar(-0.5), c))
-        self.assertFalse(s.is_flat(bar(0.1), cfg(flat_slope=0)))
+        self.assertFalse(s.is_flat(bar(0.1), cfg()))   # off by default
         with self.assertRaises(RuntimeError):
             cfg(flat_slope=0.05)   # below TTR_SLOPE_MIN
 

@@ -85,8 +85,8 @@ class TTRConfig:
     dev_mult: float = 0.65
     slope_length: int = 3
     slope_min: float = 0.08
-    # Bot-only: a flip with |slope| below this is FLAT -> no entry (the flip still closes a trade). 0 = off
-    flat_slope: float = 0.20
+    # Bot-only, opt-in: a flip with |slope| below this is FLAT -> no entry (the flip still closes a trade). 0 = off
+    flat_slope: float = 0.0
     atr_length: int = 14
     # Stop
     stop_lookback: int = 12
@@ -155,7 +155,7 @@ def load() -> TTRConfig:
         dev_mult=_float("TTR_DEV_MULT", 0.65),
         slope_length=_int("TTR_SLOPE_LENGTH", 3),
         slope_min=_float("TTR_SLOPE_MIN", 0.08),
-        flat_slope=_float("TTR_FLAT_SLOPE", 0.20),
+        flat_slope=_float("TTR_FLAT_SLOPE", 0.0),
         atr_length=_int("TTR_ATR_LENGTH", 14),
         stop_lookback=_int("TTR_STOP_LOOKBACK", 12),
         min_stop_atr=_float("TTR_MIN_STOP_ATR", 0.75),
