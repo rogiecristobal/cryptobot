@@ -106,14 +106,15 @@ class FakeExchange:
 
 
 def fake_evaluate(flips):
-    """flips: {candle open time: (direction, risk)} — the trend follows the flips."""
+    """flips: {candle open time: (direction, risk[, slope])} — the trend follows the flips."""
     def run(candles, c):
         out, trend = [], 0
         for cd in candles:
-            f, risk = flips.get(cd.t, (0, None))
+            f, risk, *rest = flips.get(cd.t, (0, None))
+            slope = rest[0] if rest else f * 0.5   # flips are strong (not FLAT) unless a slope is given
             if f:
                 trend = f
-            out.append(Bar(t=cd.t, close=cd.c, alma=None, dev=None, atr=1.0, slope=0.0, trend=trend, flip=f,
+            out.append(Bar(t=cd.t, close=cd.c, alma=None, dev=None, atr=1.0, slope=slope, trend=trend, flip=f,
                            risk=risk, stop=(cd.c - f * risk) if f else None))
         return out
     return run
@@ -147,10 +148,10 @@ class WorkerTests(unittest.TestCase):
         self.store.close()
         self.tmp.cleanup()
 
-    def new_candle(self, flip=0, risk=5.0, close=100.0, late_min=1):
+    def new_candle(self, flip=0, risk=5.0, close=100.0, late_min=1, slope=None):
         t = self.market.add(close)
         if flip:
-            self.flips[t] = (flip, risk)
+            self.flips[t] = (flip, risk) if slope is None else (flip, risk, slope)
         self.now = (t + H) / 1000 + late_min * 60
         self.worker._last_position_check = 0
         self.worker.tick()
@@ -259,6 +260,24 @@ class WorkerTests(unittest.TestCase):
         self.worker.cfg.allow_short = False
         self.new_candle(flip=-1)
         self.assertEqual(self.entries(), [])
+
+    def test_flat_flip_skips_entry(self):
+        self.new_candle(flip=1, slope=0.15)          # |slope| 0.15 < TTR_FLAT_SLOPE 0.20
+        self.assertEqual(self.entries(), [])
+        self.assertIn("FLAT ribbon", self.text())
+
+    def test_flat_flip_still_closes_open_trade(self):
+        self.new_candle(flip=1)
+        self.assertEqual(len(self.entries()), 1)
+        self.new_candle(flip=-1, slope=-0.1)
+        self.assertIn(("close", SYM), self.ex.calls)
+        self.assertEqual(len(self.entries()), 1)    # no short opened
+        self.assertIsNone(self.store.active_trade(SYM))
+
+    def test_flat_filter_off(self):
+        self.worker.cfg.flat_slope = 0
+        self.new_candle(flip=1, slope=0.09)
+        self.assertEqual(len(self.entries()), 1)
 
     def test_paused_skips_entry_but_flip_still_closes(self):
         self.new_candle(flip=1)

@@ -18,6 +18,10 @@ Everything mirrors the Pine script's f_engine() with its default settings
                0.75 * atr, 3 * atr)
   The stop never moves. Stopped out -> flat until the next flip.
 
+Bot-only filter (not in the Pine script): a flip whose |slope| is below
+flat_slope is a FLAT ribbon. Its entry is skipped; it still flips the trend
+and still closes an open trade.
+
 Values that are `na` in Pine are None here.
 """
 import math
@@ -134,6 +138,13 @@ class Bar:
     @property
     def tradable(self) -> bool:
         return self.flip != 0 and self.risk is not None and self.risk > 0
+
+
+def is_flat(bar: Bar, cfg) -> bool:
+    """FLAT ribbon: |ALMA slope| below cfg.flat_slope (0 turns the filter off). No entries on a FLAT flip."""
+    if cfg.flat_slope <= 0:
+        return False
+    return bar.slope is None or abs(bar.slope) < cfg.flat_slope
 
 
 def flip_risk(flip: int, close: float, atr_v: Optional[float], swing_low: Optional[float],
@@ -274,6 +285,7 @@ def backtest(data: Dict[str, List[Candle]], cfg, start_ms: int, end_ms: Optional
     flip exits fill at the next bar's open with slippage; a stop fills inside
     the bar at the stop with stop slippage, or at the open if the open is
     already through it. Only Trend Flip Only + Fixed stop (the defaults).
+    A FLAT flip (is_flat) closes the open trade but opens no new one.
     """
     risk_pct = cfg.risk_pct if risk_pct is None else risk_pct
     end_ms = end_ms if end_ms is not None else 2 ** 62
@@ -345,7 +357,7 @@ def backtest(data: Dict[str, List[Candle]], cfg, start_ms: int, end_ms: Optional
                 if st.trade:
                     st.pend_exit = True
                 allowed = cfg.allow_long if bar.flip == 1 else cfg.allow_short
-                if start_ms <= t <= end_ms and allowed and bar.tradable:
+                if start_ms <= t <= end_ms and allowed and bar.tradable and not is_flat(bar, cfg):
                     st.pend_dir, st.pend_ref, st.pend_risk, st.pend_time = bar.flip, bar.close, bar.risk, t
 
         open_pnl = notional = 0.0

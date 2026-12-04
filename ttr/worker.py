@@ -351,6 +351,9 @@ class TTRWorker:
             log.info("%s: entry for this candle already handled", sym)
         elif not allowed:
             log.info("%s: %s entries are off (TTR_ALLOW_%s=false)", sym, SIDE[bar.flip], SIDE[bar.flip])
+        elif s.is_flat(bar, cfg):
+            self._skip(sym, bar, f"FLAT ribbon (|slope| {abs(bar.slope or 0):.3f} below TTR_FLAT_SLOPE "
+                                 f"{cfg.flat_slope})")
         elif not bar.tradable:
             self._skip(sym, bar, "stop distance could not be worked out (not enough history)")
         elif late_min > cfg.late_entry_minutes:
